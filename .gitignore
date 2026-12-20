@@ -66,3 +66,16 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Project executables
+/bin/
+
+# Object files
+*.o
+
+# Local test data
+/test-data/
+/downloads/
+
+# Runtime logs
+*.log
