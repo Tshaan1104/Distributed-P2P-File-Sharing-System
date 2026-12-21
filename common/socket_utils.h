@@ -33,7 +33,7 @@ inline bool sendLine(Socket s, std::string message){
     message += '\n';
     size_t sent = 0;
     while(sent < message.size()){
-        int n = send(s, message.data()+sent, int(message.size()-sent), 0);
+        int n = send(s, message.data()+sent, int(message.size()-sent), 0);//n is the number of bytes actually accepted by the OS during that send() call (> 0), 0 if nothing was sent, or -1 if an error occurred.
         if(n < 0 && interrupted()) continue;
         if(n <= 0) return false;
         sent += n;
