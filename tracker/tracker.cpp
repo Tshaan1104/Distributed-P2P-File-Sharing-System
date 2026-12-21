@@ -1,144 +1,65 @@
-#include <iostream>
-#include <string>
-#include <cstdio>
-#include <sys/socket.h>
-#include <arpa/inet.h>
-#include <unistd.h>
+#include "../common/socket_utils.h"
+#include <mutex>
+#include <thread>
 
-#include "../common/network.h"
+std::mutex countMutex;
+int active = 0;
 
-int main() {
+int updateCount(int delta){
+    std::lock_guard<std::mutex> lock(countMutex);
+    active += delta;
+    return active;
+}
 
-    int serverSocket = socket(AF_INET, SOCK_STREAM, 0);
+std::string reply(const std::string& cmd){
+    if(cmd=="HELLO") return "WELCOME";
+    if(cmd=="PING") return "PONG";
+    if(cmd=="STATUS") return "TRACKER ACTIVE";
+    if(cmd=="COUNT") return std::to_string(updateCount(0));
+    if(cmd=="QUIT") return "BYE";
+    return "UNKNOWN COMMAND";
+}
 
-    if (serverSocket == -1) {
-        perror("Socket creation failed");
+void handleClient(Socket peer){
+    updateCount(1);
+    std::string pending, cmd;
+    while(readLine(peer, pending, cmd)){
+        if(!sendLine(peer, reply(cmd)) || cmd=="QUIT") break;
+    }
+    updateCount(-1);
+    closeSocket(peer);
+}
+
+int main(){
+    if(!startNetwork()) return 1;
+    Socket listener = socket(AF_INET, SOCK_STREAM, 0);
+    if(listener==invalid) return 1;
+#ifndef _WIN32
+    int yes=1;
+    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+#endif
+    auto addr = trackerAddress();
+    if(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof(addr))<0 ||
+       listen(listener, 32)<0){
+        std::cerr << "Cannot listen on 127.0.0.1:5000. Check for another tracker.\n";
+        closeSocket(listener);
         return 1;
     }
-
-    std::cout << "Tracker socket created successfully\n";
-//=============
-
-    int option = 1;
-
-    if (setsockopt(serverSocket, SOL_SOCKET, SO_REUSEADDR,
-                   &option, sizeof(option)) == -1) {
-        perror("setsockopt failed");
-        close(serverSocket);
-        return 1;
-    }
-//=============
-    sockaddr_in serverAddress{};
-
-    serverAddress.sin_family = AF_INET;
-    serverAddress.sin_port = htons(TRACKER_PORT);
-
-    if (inet_pton(AF_INET, TRACKER_IP,
-                  &serverAddress.sin_addr) != 1) {
-        std::cerr << "Invalid tracker IP\n";
-        close(serverSocket);
-        return 1;
-    }
-//==============
-
-    if (bind(serverSocket,
-             reinterpret_cast<sockaddr*>(&serverAddress),
-             sizeof(serverAddress)) == -1) {
-
-        perror("Bind failed");
-        close(serverSocket);
-        return 1;
-    }
-
-    std::cout << "Binding successful\n";
-//===============
-    if (listen(serverSocket, 5) == -1) {
-        perror("Listen failed");
-        close(serverSocket);
-        return 1;
-    }
-
-    std::cout << "Tracker listening on "
-              << TRACKER_IP << ":"
-              << TRACKER_PORT << std::endl;
-//===============
-    while (true) {
-
-        sockaddr_in clientAddress{};
-        socklen_t clientLength = sizeof(clientAddress);
-
-        int clientSocket = accept(
-            serverSocket,
-            reinterpret_cast<sockaddr*>(&clientAddress),
-            &clientLength
-        );
-
-        if (clientSocket == -1) {
-            perror("Accept failed");
-            continue;
+    std::cout << "Listening on 127.0.0.1:5000" << std::endl;
+    while(true){
+        Socket peer = accept(listener, nullptr, nullptr);
+        if(peer==invalid){
+            if(interrupted()) continue;
+            std::cerr << "accept failed\n";
+            closeSocket(listener);
+            return 1;
         }
-
-        std::cout << "Client connected\n";
-        //accept() creates a new socket for a connected client while the original socket stays ready for new connections, and clients are handled one at a time.
-      
-        char buffer[BUFFER_SIZE]{};
-
-        ssize_t bytesReceived = recv(
-            clientSocket,
-            buffer,
-            sizeof(buffer),
-            0
-        );
-
-        if (bytesReceived <= 0) {
-
-            if (bytesReceived == -1) {
-                perror("Receive failed");
-            }
-
-            close(clientSocket);
-            continue;
+        try{
+            std::thread worker(handleClient, peer);
+            worker.detach();
+        }catch(const std::system_error& e){
+            std::cerr << e.what() << '\n';
+            closeSocket(peer);
         }
-
-        std::string message(buffer, bytesReceived);
-
-        std::cout << "Message received: "
-                  << message << std::endl;
-
-//=============
-        std::string response;
-
-        if (message == "HELLO") {
-            response = "WELCOME";
-        }
-        else if(message=="STATUS")
-        response="TRACKER ACTIVE" ;
-        else if(message=="PING")
-        response="PONG" ;
-        else {
-            response = "UNKNOWN COMMAND";
-        }
-
-        ssize_t bytesSent = send(
-            clientSocket,
-            response.data(),
-            response.size(),
-            MSG_NOSIGNAL
-        );
-
-        if (bytesSent == -1) {
-            perror("Send failed");
-        } else if (
-            static_cast<size_t>(bytesSent) != response.size()
-        ) {
-            std::cerr << "Incomplete response sent\n";
-        }
-
-        close(clientSocket);
-
-        std::cout << "Client disconnected\n";
     }
-
-    close(serverSocket);
-    return 0;
 }
