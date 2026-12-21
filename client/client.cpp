@@ -30,3 +30,11 @@ int main(int argc, char** argv){
     closeSocket(s);
     return result;
 }
+
+
+
+
+//That snippet is an interactive command loop for the client: 
+//it reads commands you type into the terminal one line at a time, sends each command to the server,
+// waits for the server's reply, prints it to the screen, and cleanly closes the connection when you type QUIT,//
+// stop giving input (EOF), or hit a network error.

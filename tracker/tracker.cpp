@@ -55,7 +55,7 @@ int main(){
             return 1;
         }
         try{
-            std::thread worker(handleClient, peer);
+            std::thread worker(handleClient, peer);// Pass peer by value so each detached thread owns its own copy before the loop overwrites it.
             worker.detach();
         }catch(const std::system_error& e){
             std::cerr << e.what() << '\n';
